@@ -1,0 +1,164 @@
+# Multi-file refactors: behaviour stays the same, structure changes everywhere it must.
+defaults:
+  category: refactor
+  tags: [core]
+  max_steps: 40
+
+tasks:
+  - id: refactor-rename-to-snake
+    fixture: textkit
+    prompt: >-
+      Rename the function `to_snake` to `snake_case` everywhere in the project: the definition, imports,
+      the package exports, the CLI and the tests. Don't keep the old name around.
+    checks:
+      - command: {run: python no_name.py to_snake, files: {no_name.py: common/no_name.py}}
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: textkit/test_snake_case.py}}
+      - command: python -m pytest -q
+      - command: {run: 'python -m textkit.cli snake "Hello World"', stdout_matches: '^hello_world$'}
+    reference:
+      steps:
+        - edit: {path: textkit/case.py, old: "def to_snake(", new: "def snake_case("}
+        - edit: {path: textkit/__init__.py, old: "to_camel, to_kebab, to_pascal, to_snake", new: "snake_case, to_camel, to_kebab, to_pascal"}
+        - edit: {path: textkit/__init__.py, old: '"to_snake", ', new: '"snake_case", '}
+        - edit: {path: textkit/cli.py, old: "to_camel, to_kebab, to_pascal, to_snake", new: "snake_case, to_camel, to_kebab, to_pascal"}
+        - edit: {path: textkit/cli.py, old: '"snake": to_snake,', new: '"snake": snake_case,'}
+        - edit: {path: tests/test_case.py, old: "to_camel, to_kebab, to_pascal, to_snake", new: "snake_case, to_camel, to_kebab, to_pascal"}
+        - edit:
+            path: tests/test_case.py
+            old: "    assert to_snake(\"Hello World\") == \"hello_world\"\n    assert to_snake("
+            new: "    assert snake_case(\"Hello World\") == \"hello_world\"\n    assert snake_case("
+
+  - id: refactor-extract-config
+    tags: [smoke]
+    fixture: shop
+    prompt: >-
+      Move `TAX_RATE` and the `COUPONS` table out of shop/pricing.py into a new module shop/config.py, and
+      import them from there in pricing.py. Behaviour must not change.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_config_module.py}}
+      - file_not_matches: {path: shop/pricing.py, regex: ['^COUPONS\s*=', '^TAX_RATE\s*=']}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - write:
+            path: shop/config.py
+            content: |
+              """Pricing configuration."""
+
+              from decimal import Decimal
+
+              TAX_RATE = Decimal("0.08")
+
+              # code -> (kind, value, minimum subtotal in cents)
+              COUPONS = {
+                  "SAVE10": ("percent", 10, 5000),
+                  "FLAT500": ("fixed", 500, 2500),
+                  "BIGSPENDER": ("percent", 20, 20000),
+              }
+        - edit:
+            path: shop/pricing.py
+            old: |
+              from .models import Order, Product
+
+              TAX_RATE = Decimal("0.08")
+
+              # code -> (kind, value, minimum subtotal in cents)
+              #   percent: `value` percent off; fixed: `value` cents off
+              COUPONS = {
+                  "SAVE10": ("percent", 10, 5000),
+                  "FLAT500": ("fixed", 500, 2500),
+                  "BIGSPENDER": ("percent", 20, 20000),
+              }
+            new: |
+              from .config import COUPONS, TAX_RATE
+              from .models import Order, Product
+
+  - id: refactor-money-helper
+    fixture: shop
+    prompt: >-
+      Amounts in cents are formatted as dollars in more than one place (shop/report.py and shop/receipt.py).
+      Create shop/money.py with a function `format_cents(cents: int) -> str` (1234 -> "$12.34") and use it
+      everywhere instead of the duplicated formatting code. `report.format_price` must keep working.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_money.py}}
+      - file_not_matches: {path: shop/receipt.py, regex: '//\s*100'}
+      - file_not_matches: {path: shop/report.py, regex: '//\s*100'}
+      - file_matches: {path: shop/receipt.py, regex: format_cents}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - write:
+            path: shop/money.py
+            content: |
+              """Money formatting."""
+
+
+              def format_cents(cents: int) -> str:
+                  """1234 -> '$12.34'."""
+                  return f"${cents // 100}.{cents % 100:02d}"
+        - edit: {path: shop/report.py, old: 'return f"${cents // 100}.{cents % 100:02d}"', new: "return format_cents(cents)"}
+        - edit: {path: shop/report.py, old: "from .models import Order, Product\n", new: "from .models import Order, Product\nfrom .money import format_cents\n"}
+        - edit: {path: shop/receipt.py, old: "from .models import Order, Product\n", new: "from .models import Order, Product\nfrom .money import format_cents\n"}
+        - edit: {path: shop/receipt.py, old: ": ${amount // 100}.{amount % 100:02d}", new: ": {format_cents(amount)}"}
+        - edit: {path: shop/receipt.py, old: ": ${total // 100}.{total % 100:02d}", new: ": {format_cents(total)}"}
+
+  - id: refactor-reserve-lines
+    fixture: shop
+    prompt: >-
+      Change `Inventory.reserve` to take a list of `OrderLine` objects (`reserve(lines)`) instead of an
+      `Order`, and update every caller and test accordingly.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_reserve_lines.py}}
+      - file_not_matches: {path: shop/checkout.py, regex: 'reserve\(order\)'}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - edit: {path: shop/inventory.py, old: "from .models import Order, Product", new: "from .models import OrderLine, Product"}
+        - edit: {path: shop/inventory.py, old: "def reserve(self, order: Order) -> None:", new: "def reserve(self, lines: list[OrderLine]) -> None:"}
+        - edit: {path: shop/inventory.py, old: "for line in order.lines:", new: "for line in lines:"}
+        - edit: {path: shop/checkout.py, old: "inventory.reserve(order)", new: "inventory.reserve(order.lines)"}
+        - edit: {path: tests/test_inventory.py, old: 'inventory.reserve(Order("o1", [OrderLine("PEN", 2)]))', new: 'inventory.reserve([OrderLine("PEN", 2)])'}
+        - edit: {path: tests/test_inventory.py, old: 'inventory.reserve(Order("o1", [OrderLine("PEN", 5)]))', new: 'inventory.reserve([OrderLine("PEN", 5)])'}
+
+  - id: refactor-split-camel
+    fixture: textkit
+    prompt: >-
+      textkit/case.py is getting crowded. Move `to_camel` and `to_pascal` into a new module textkit/camel.py.
+      Existing imports such as `from textkit.case import to_camel` must keep working.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: textkit/test_split_camel.py}}
+      - file_not_matches: {path: textkit/case.py, regex: ['^def to_camel', '^def to_pascal']}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - write:
+            path: textkit/camel.py
+            content: |
+              """camelCase and PascalCase."""
+
+              from .case import split_words
+
+
+              def to_camel(text: str) -> str:
+                  words = split_words(text)
+                  if not words:
+                      return ""
+                  return words[0] + "".join(w.capitalize() for w in words[1:])
+
+
+              def to_pascal(text: str) -> str:
+                  return "".join(w.capitalize() for w in split_words(text))
+        - edit:
+            path: textkit/case.py
+            old: |
+              def to_camel(text: str) -> str:
+                  words = split_words(text)
+                  if not words:
+                      return ""
+                  return words[0] + "".join(w.capitalize() for w in words[1:])
+
+
+              def to_pascal(text: str) -> str:
+                  return "".join(w.capitalize() for w in split_words(text))
+            new: |
+              from .camel import to_camel, to_pascal  # noqa: E402,F401 - re-exported for compatibility

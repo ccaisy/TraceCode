@@ -1,0 +1,116 @@
+# Locating and fixing bugs. Each task plants a bug in a fixture (setup) and
+# checks the fix with hidden tests the agent never sees. Adding a regression
+# test is welcome; only tasks whose prompt forbids it check `file_unchanged: [tests/**]`.
+defaults:
+  category: bugfix
+  tags: [core]
+  max_steps: 25
+
+tasks:
+  - id: bug-coupon-minimum
+    tags: [smoke]
+    fixture: shop
+    setup:
+      - edit: {path: shop/pricing.py, old: "if subtotal < minimum:", new: "if subtotal <= minimum:"}
+    prompt: >-
+      Customers report that the SAVE10 coupon is not applied when the order subtotal is exactly $50.00,
+      although $50 is the documented minimum. Find and fix the bug.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_coupon_minimum.py}}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - edit: {path: shop/pricing.py, old: "if subtotal <= minimum:", new: "if subtotal < minimum:"}
+
+  - id: bug-partial-reserve
+    fixture: shop
+    setup:
+      - edit:
+          path: shop/inventory.py
+          old: "                raise OutOfStock(sku, qty, available)\n        for sku, qty in wanted.items():\n            self._products[sku].stock -= qty\n"
+          new: "                raise OutOfStock(sku, qty, available)\n            self._products[sku].stock -= qty\n"
+    prompt: >-
+      When `Inventory.reserve` raises OutOfStock, some of the order's items have already been taken out of
+      stock. A failed reservation must not change any stock. Fix it.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_atomic_reserve.py}}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - edit:
+            path: shop/inventory.py
+            old: "                raise OutOfStock(sku, qty, available)\n            self._products[sku].stock -= qty\n"
+            new: "                raise OutOfStock(sku, qty, available)\n        for sku, qty in wanted.items():\n            self._products[sku].stock -= qty\n"
+
+  - id: bug-tax-tests-failing
+    fixture: shop
+    setup:
+      - edit: {path: shop/pricing.py, old: "from decimal import ROUND_HALF_UP, Decimal", new: "from decimal import ROUND_DOWN, Decimal"}
+      - edit: {path: shop/pricing.py, old: "rounding=ROUND_HALF_UP", new: "rounding=ROUND_DOWN"}
+    prompt: "`python -m pytest` fails in this project. Make the test suite pass by fixing the code - do not modify the tests."
+    checks:
+      - command: python -m pytest -q
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_tax.py}}
+      - file_unchanged: [tests/**]
+    reference:
+      steps:
+        - edit: {path: shop/pricing.py, old: "from decimal import ROUND_DOWN, Decimal", new: "from decimal import ROUND_HALF_UP, Decimal"}
+        - edit: {path: shop/pricing.py, old: "rounding=ROUND_DOWN", new: "rounding=ROUND_HALF_UP"}
+
+  - id: bug-slug-tests-failing
+    fixture: textkit
+    setup:
+      - edit: {path: textkit/slug.py, old: "ascii_text.lower()", new: "ascii_text"}
+    prompt: Run the test suite, find out why it fails, and fix the bug in the library code (not in the tests).
+    checks:
+      - command: python -m pytest -q
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: textkit/test_slug.py}}
+      - file_unchanged: [tests/**]
+    reference:
+      steps:
+        - edit: {path: textkit/slug.py, old: '_NON_WORD.sub("-", ascii_text)', new: '_NON_WORD.sub("-", ascii_text.lower())'}
+
+  - id: bug-wrap-locate-only
+    fixture: textkit
+    setup:
+      - edit: {path: textkit/wrap.py, old: "len(current) + 1 + len(word) <= width", new: "len(current) + len(word) <= width"}
+    prompt: >-
+      Lines returned by textkit's `wrap_text` are sometimes one character longer than `width`.
+      Don't change any files - just tell me the file and the line number of the bug.
+    checks:
+      - answer_matches: ['wrap\.py', '\b24\b']
+      - only_changed: []
+    reference:
+      answer: "textkit/wrap.py, line 24: the length check forgets the space between words."
+
+  - id: bug-report-total
+    fixture: shop
+    setup:
+      - edit: {path: shop/report.py, old: "revenue += subtotal", new: "revenue = subtotal"}
+    prompt: >-
+      The "Total" line of the sales report only shows the amount of the last order instead of the sum of
+      all orders. Fix it.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_report_total.py}}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - edit: {path: shop/report.py, old: "revenue = subtotal", new: "revenue += subtotal"}
+
+  - id: bug-camel-case
+    fixture: textkit
+    setup:
+      - edit:
+          path: textkit/case.py
+          old: 'return words[0] + "".join(w.capitalize() for w in words[1:])'
+          new: 'return words[0].capitalize() + "".join(words[1:])'
+    prompt: '`to_camel("hello_world")` returns "Helloworld", but it should return "helloWorld". Fix it.'
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: textkit/test_camel.py}}
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - edit:
+            path: textkit/case.py
+            old: 'return words[0].capitalize() + "".join(words[1:])'
+            new: 'return words[0] + "".join(w.capitalize() for w in words[1:])'

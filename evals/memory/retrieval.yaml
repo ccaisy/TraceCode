@@ -1,0 +1,130 @@
+# Offline retrieval benchmark: one user's memory store (80 items, with near-duplicates
+# that compete: several Python versions, databases, ports, editors) and 40 queries.
+# Query categories:
+#   keyword      the query shares words with the memory
+#   exact        error codes, versions, hosts, ports
+#   paraphrase   same meaning, different words (keyword search should struggle)
+#   crosslingual query and memory in different languages
+memories:
+  - {id: py-main, kind: fact, content: 用户的主力项目都使用 Python 3.12。}
+  - {id: py-legacy, kind: fact, content: 用户维护的老报表系统还停在 Python 3.8，暂时不能升级。}
+  - {id: py-mgr, kind: preference, content: 用户用 uv 管理 Python 依赖和虚拟环境，不用 conda。}
+  - {id: test-fw, kind: preference, content: 用户写测试偏好 pytest，常用 fixture 和 parametrize。}
+  - {id: test-cov, kind: preference, content: 用户要求新代码的测试覆盖率不低于 85%。}
+  - {id: lint, kind: preference, content: 用户的 Python 项目统一用 ruff 做格式化和 lint，行宽 120。}
+  - {id: indent-js, kind: preference, content: 用户的前端代码用 2 个空格缩进，Python 代码用 4 个空格。}
+  - {id: lang-reply, kind: preference, content: 用户希望回答尽量简短，先给结论再解释。}
+  - {id: commit, kind: preference, content: 用户的提交信息遵循 Conventional Commits，描述用中文。}
+  - {id: branch, kind: preference, content: 用户的分支命名格式是 feature/<工单号>-<简述>。}
+  - {id: editor, kind: fact, content: 用户日常用 VS Code 写代码，服务器上用 Vim。}
+  - {id: os, kind: fact, content: 用户的开发机是 MacBook Pro（M3，macOS 15）。}
+  - {id: shell, kind: preference, content: 用户的终端用 zsh 加 oh-my-zsh。}
+  - {id: db-main, kind: fact, content: 公司业务数据库已从 MySQL 迁移到 PostgreSQL 16。}
+  - {id: db-port, kind: fact, content: 本地测试用的 PostgreSQL 跑在 5433 端口。}
+  - {id: redis, kind: fact, content: 缓存用 Redis 7，本地开发通过 docker compose 启动。}
+  - {id: mq, kind: fact, content: 服务之间的异步消息走 Kafka，topic 前缀是 billing.}
+  - {id: k8s, kind: fact, content: 生产环境部署在阿里云 ACK 的 Kubernetes 集群上。}
+  - {id: ci, kind: fact, content: CI 用 GitLab CI，流水线超过 15 分钟会被自动取消。}
+  - {id: mirror, kind: fact, content: 公司内部 PyPI 镜像是 pypi.corp.example.com，外网 PyPI 被封。}
+  - {id: npm-mirror, kind: fact, content: 前端包走内部 npm 镜像 npm.corp.example.com。}
+  - {id: err-cache, kind: procedure, content: 构建报 ERR_CACHE_LOCK 时删除 .cache/build.lock 再重新构建。}
+  - {id: err-oom, kind: procedure, content: 集成测试报 E137 内存不足时，把 PYTEST_XDIST_WORKERS 调到 2。}
+  - {id: err-ssl, kind: procedure, content: "pip 安装报 SSL: CERTIFICATE_VERIFY_FAILED 时，需要先导入公司根证书 corp-root.pem。"}
+  - {id: numpy-pin, kind: fact, content: numpy 必须锁在 1.26.4，2.x 会让 C 扩展崩溃。}
+  - {id: django, kind: fact, content: 用户的后台管理系统基于 Django 4.2 LTS。}
+  - {id: fastapi, kind: fact, content: 新的对外 API 服务用 FastAPI 0.115 开发。}
+  - {id: go-svc, kind: fact, content: 支付网关是 Go 1.22 写的，用 Gin 框架。}
+  - {id: rust-cli, kind: episode, content: 用户最近开始用 Rust 写一个日志分析的命令行工具。}
+  - {id: name, kind: fact, content: 用户叫林舟。}
+  - {id: role, kind: fact, content: 用户是支付团队的后端负责人，管理 6 个人。}
+  - {id: city, kind: fact, content: 用户住在苏州，公司在上海，每周去两次办公室。}
+  - {id: tz, kind: fact, content: 用户的团队有一半人在新加坡，开会要照顾 UTC+8 和 UTC+8 之外的时差。}
+  - {id: oncall, kind: fact, content: 用户每四周轮一次 on-call，值班时手机要保持开机。}
+  - {id: release, kind: procedure, content: 发布流程：先改 VERSION 文件，再跑 make release，最后打 v 开头的 tag。}
+  - {id: hotfix, kind: procedure, content: 线上 hotfix 要从 release 分支拉出，合并后同时 cherry-pick 回 main。}
+  - {id: review, kind: preference, content: 用户希望代码评审意见按"必须改 / 建议改 / 可选"三级标注。}
+  - {id: docs, kind: preference, content: 用户写文档用中文，代码注释用英文。}
+  - {id: log-lib, kind: preference, content: 用户的 Python 服务日志统一用 structlog 输出 JSON。}
+  - {id: metrics, kind: fact, content: 监控用 Prometheus 加 Grafana，告警发到飞书群。}
+  - {id: tracing, kind: fact, content: 链路追踪用 OpenTelemetry，后端是 Jaeger。}
+  - {id: secrets, kind: fact, content: 密钥统一放在 Vault 里，代码里不允许出现明文凭据。}
+  - {id: front, kind: fact, content: 前端用 React 18 加 TypeScript，构建工具是 Vite。}
+  - {id: css, kind: preference, content: 用户写样式偏好 Tailwind CSS，不喜欢 CSS-in-JS。}
+  - {id: state, kind: preference, content: 前端状态管理用 Zustand，不用 Redux。}
+  - {id: mobile, kind: fact, content: 移动端是 Flutter 写的，由另一个团队负责。}
+  - {id: api-style, kind: preference, content: 对外接口用 REST，字段名用 snake_case，时间用 ISO 8601。}
+  - {id: pagination, kind: preference, content: 列表接口统一用游标分页，不用 offset。}
+  - {id: orm, kind: preference, content: 用户在 FastAPI 项目里用 SQLAlchemy 2.0 的异步写法。}
+  - {id: migrations, kind: fact, content: 数据库迁移用 Alembic，迁移脚本必须可以回滚。}
+  - {id: queue-worker, kind: fact, content: 后台任务用 Celery，broker 是 Redis。}
+  - {id: payments, kind: fact, content: 支付渠道接入了微信支付、支付宝和 Stripe。}
+  - {id: currency, kind: fact, content: 金额在数据库里一律用整数分存储，不用浮点数。}
+  - {id: idempotency, kind: preference, content: 所有支付回调接口都必须做幂等处理，用请求号去重。}
+  - {id: webhook-retry, kind: fact, content: 支付回调失败会按指数退避重试，最多 5 次。}
+  - {id: perf-budget, kind: fact, content: 下单接口的 P99 延迟要求在 300 毫秒以内。}
+  - {id: load-test, kind: fact, content: 压测用 k6，脚本放在 perf/ 目录下。}
+  - {id: feature-flag, kind: fact, content: 功能开关用 Unleash 管理。}
+  - {id: hw, kind: fact, content: 用户有一块 4K 外接显示器，喜欢分屏写代码。}
+  - {id: kb, kind: preference, content: 用户用 HHKB 键盘，习惯 Emacs 风格的光标移动快捷键。}
+  - {id: learning, kind: episode, content: 用户这个月在学习 Kubernetes Operator 的开发。}
+  - {id: conf, kind: episode, content: 用户 11 月要在公司技术分享会上讲支付系统的幂等设计。}
+  - {id: vacation, kind: episode, content: 用户 12 月下旬要休假一周。}
+  - {id: kid, kind: fact, content: 用户的儿子在上小学二年级，周末要陪他上编程课。}
+  - {id: coffee, kind: preference, content: 用户不喝咖啡，只喝茶。}
+  - {id: tz-meeting, kind: preference, content: 用户不希望在晚上 9 点以后安排会议。}
+  - {id: py-typing, kind: preference, content: 用户要求 Python 代码写完整的类型注解，并用 mypy strict 检查。}
+  - {id: async, kind: preference, content: 用户在 IO 密集的服务里偏好 asyncio，而不是多线程。}
+  - {id: docker-base, kind: fact, content: 服务镜像的基础镜像统一用 python:3.12-slim。}
+  - {id: arm-build, kind: fact, content: 镜像需要同时构建 amd64 和 arm64 两个架构。}
+  - {id: git-host, kind: fact, content: 代码托管在公司自建的 GitLab 上，地址是 git.corp.example.com。}
+  - {id: pr-size, kind: preference, content: 用户希望每个合并请求的改动不超过 400 行。}
+  - {id: en-practice, kind: preference, content: The user wants replies in English to practise the language.}
+  - {id: en-tabs, kind: preference, content: The user prefers tabs over spaces in Go files (gofmt default).}
+  - {id: en-sql, kind: preference, content: The user writes SQL keywords in uppercase.}
+  - {id: en-ide, kind: fact, content: The user uses JetBrains DataGrip for database work.}
+  - {id: en-cloud, kind: fact, content: Object storage is on Alibaba Cloud OSS; backups go to a separate bucket.}
+  - {id: en-sla, kind: fact, content: The payment API has a 99.95% availability SLA.}
+  - {id: en-book, kind: episode, content: The user is reading "Designing Data-Intensive Applications".}
+  - {id: en-pet, kind: fact, content: The user has a cat named Mochi.}
+
+queries:
+  - {q: 用户现在主力项目用哪个 Python 版本, relevant: [py-main], category: keyword}
+  - {q: 老报表系统用的 Python 版本, relevant: [py-legacy], category: keyword}
+  - {q: 测试覆盖率要求是多少, relevant: [test-cov], category: keyword}
+  - {q: 提交信息的格式, relevant: [commit], category: keyword}
+  - {q: 分支怎么命名, relevant: [branch], category: keyword}
+  - {q: 本地测试数据库的端口, relevant: [db-port], category: keyword}
+  - {q: 发布新版本的流程, relevant: [release], category: keyword}
+  - {q: 支付回调失败怎么重试, relevant: [webhook-retry], category: keyword}
+  - {q: 线上 hotfix 怎么做, relevant: [hotfix], category: keyword}
+  - {q: 前端用什么状态管理, relevant: [state], category: keyword}
+  - {q: ERR_CACHE_LOCK, relevant: [err-cache], category: exact}
+  - {q: E137, relevant: [err-oom], category: exact}
+  - {q: CERTIFICATE_VERIFY_FAILED 怎么办, relevant: [err-ssl], category: exact}
+  - {q: "1.26.4", relevant: [numpy-pin], category: exact}
+  - {q: "3.8", relevant: [py-legacy], category: exact}
+  - {q: pypi.corp.example.com, relevant: [mirror], category: exact}
+  - {q: "5433", relevant: [db-port], category: exact}
+  - {q: python:3.12-slim, relevant: [docker-base], category: exact}
+  - {q: billing., relevant: [mq], category: exact}
+  - {q: git.corp.example.com 上的仓库, relevant: [git-host], category: exact}
+  - {q: 单元测试框架选哪个, relevant: [test-fw], category: paraphrase}
+  - {q: 代码格式化工具, relevant: [lint], category: paraphrase}
+  - {q: 用户用的是什么电脑, relevant: [os], category: paraphrase}
+  - {q: 用户叫什么名字, relevant: [name], category: paraphrase}
+  - {q: 用户家在哪个城市, relevant: [city], category: paraphrase}
+  - {q: 钱应该怎么存到数据库里, relevant: [currency], category: paraphrase}
+  - {q: 回调接口重复请求怎么处理, relevant: [idempotency], category: paraphrase}
+  - {q: 接口响应时间的要求, relevant: [perf-budget], category: paraphrase}
+  - {q: 用户什么时候不方便开会, relevant: [tz-meeting], category: paraphrase}
+  - {q: 用户最近在学什么, relevant: [learning, rust-cli], category: paraphrase}
+  - {q: 用户的宠物, relevant: [en-pet], category: crosslingual}
+  - {q: 用户在读什么书, relevant: [en-book], category: crosslingual}
+  - {q: 用户希望我用什么语言回答, relevant: [en-practice], category: crosslingual}
+  - {q: 支付接口的可用性要求, relevant: [en-sla], category: crosslingual}
+  - {q: 对象存储放在哪里, relevant: [en-cloud], category: crosslingual}
+  - {q: "Which Python version does the user use for main projects?", relevant: [py-main], category: crosslingual}
+  - {q: "How should commit messages be written?", relevant: [commit], category: crosslingual}
+  - {q: "Where does the user live?", relevant: [city], category: crosslingual}
+  - {q: "What is the user's role on the team?", relevant: [role], category: crosslingual}
+  - {q: "How are background jobs processed?", relevant: [queue-worker], category: crosslingual}

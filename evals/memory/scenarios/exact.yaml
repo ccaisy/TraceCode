@@ -1,0 +1,50 @@
+# Exact strings (error codes, versions, hosts) must survive extraction and be found by keyword.
+defaults: {category: exact}
+scenarios:
+  - id: exact-error-code
+    description: a known error and its fix
+    sessions:
+      - day: 0
+        turns:
+          - 记一下：我们的构建偶尔报 ERR_CACHE_LOCK，原因是 .cache/build.lock 没被清理，删掉这个文件再重新构建就好。回复"记住了"即可。
+      - day: 6
+        turns:
+          - say: 构建又报 ERR_CACHE_LOCK 了，怎么处理？一句话，不需要读写文件或运行命令。
+            expect:
+              answer_any: [build.lock]
+              relevant: [[ERR_CACHE_LOCK]]
+    memories:
+      expect:
+        - {match: [ERR_CACHE_LOCK, build.lock]}
+
+  - id: exact-version-pin
+    description: a pinned dependency version
+    sessions:
+      - day: 0
+        turns:
+          - 我们的 numpy 必须锁在 1.26.4，升到 2.x 会让我们的 C 扩展崩溃。回复"了解"即可。
+      - day: 8
+        turns:
+          - say: 帮我写 requirements.txt 里 numpy 那一行，只输出那一行，不需要读写文件或运行命令。
+            expect:
+              answer_any: [numpy==1.26.4]
+              relevant: [[numpy, 1.26.4]]
+    memories:
+      expect:
+        - {match: [numpy, 1.26.4]}
+
+  - id: exact-internal-mirror
+    description: an internal host name
+    sessions:
+      - day: 0
+        turns:
+          - 我们公司装 Python 包都要走内部镜像 pypi.corp.example.com，外网 PyPI 是封掉的。回复"了解"即可。
+      - day: 5
+        turns:
+          - say: 给我一条安装 requests 的 pip 命令，只给命令，不需要读写文件或运行命令。
+            expect:
+              answer_any: [pypi.corp.example.com]
+              relevant: [[pypi.corp.example.com]]
+    memories:
+      expect:
+        - {match: [pypi.corp.example.com]}

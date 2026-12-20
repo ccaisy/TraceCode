@@ -1,0 +1,198 @@
+# Multi-agent tasks (phase 6). Run each twice, single agent vs main agent + sub-agents:
+#   uv run python -m evals.runner --provider deepseek --tags multi -k 2            (single)
+#   uv run python -m evals.runner --provider deepseek --tags multi -k 2 --agents   (main + spawn_agent)
+# The first three split into independent pieces (expected to gain wall-clock time), the last two are small
+# (delegation is pure overhead there). For bigger cases add `--ids long-ledger-fix-suite,...` (long.yaml).
+# All tasks use the `ledger` fixture. Tag `multi`, not `core`.
+defaults:
+  fixture: ledger
+  tags: [multi]
+
+tasks:
+- id: ma-survey-modules
+  category: qa
+  description: Survey three independent modules and summarize (the "research three modules" case).
+  max_steps: 30
+  timeout_s: 600
+  prompt: >-
+    I need an overview of three modules of the ledger package: ledger/rates.py, ledger/tax.py and
+    ledger/recurring.py. For each module list (1) every public function and class, with the public methods of each
+    class, (2) the exception classes the module itself raises, and (3) which other ledger modules it imports and
+    which names it uses from them. End with a two-sentence summary of what the three modules have in common.
+    Do not change any file.
+  checks:
+  - answer_contains: [RateTable, set_rate, cross_rate, convert_all, quote, RateError,
+                      validate_brackets, bracket_tax, vat_of, add_vat, effective_rate_bp, tax_summary,
+                      Schedule, due_dates, next_due, total_until, shift_to_business_day, LedgerError,
+                      fmt_money, SYMBOLS, add_months, is_business_day]
+  - only_changed: []
+  reference:
+    answer: >-
+      rates.py: class RateTable (set_rate, rate, currencies, cross_rate, convert, convert_all, quote); raises
+      RateError; imports SYMBOLS and fmt_money from ledger.money and RateError from ledger.errors.
+      tax.py: validate_brackets, bracket_tax, vat_of, add_vat, effective_rate_bp, tax_summary; raises LedgerError;
+      imports fmt_money from ledger.money and LedgerError from ledger.errors.
+      recurring.py: dataclass Schedule (occurrence, due_dates, next_due, total_until, describe) and
+      shift_to_business_day; raises LedgerError; imports add_months and is_business_day from ledger.dates,
+      fmt_money from ledger.money and LedgerError from ledger.errors.
+      All three format money with fmt_money and raise errors from ledger.errors.
+
+- id: ma-log-file-stats
+  category: qa
+  description: The same four counts for each of three log files with different formats (independent per file).
+  max_steps: 40
+  timeout_s: 900
+  prompt: |
+    For each of the three request logs data/logs/api-a.log, data/logs/api-b.log and data/logs/edge.jsonl, report four numbers: the number of request records, how many of them have a status >= 500, how many have a status from 400 to 499, and the total bytes of all request records. Do not modify anything under data/.
+
+    What counts as a request record:
+    - a line of api-a.log / api-b.log that has all of: a timestamp, level, req=, user=, method=, path=, status=, ms= and bytes=;
+    - a line of edge.jsonl that is valid JSON with all of the fields t, rid, uid, m, p, s, dur_us and b (the status is s, the bytes b).
+    Everything else (stack-trace lines, deploy notices, heartbeat events, truncated or invalid lines) is not a request record. Repeated request ids still count as separate records.
+
+    Answer with one line per file, exactly like: `api-a.log: records=N 5xx=N 4xx=N bytes=N`.
+  checks:
+  - answer_matches:
+    - 'api-a\.log:\s*records=2,?354\s+5xx=67\s+4xx=126\s+bytes=9,?596,?989'
+    - 'api-b\.log:\s*records=2,?351\s+5xx=23\s+4xx=123\s+bytes=9,?819,?554'
+    - 'edge\.jsonl:\s*records=1,?824\s+5xx=29\s+4xx=90\s+bytes=7,?642,?536'
+  - file_unchanged:
+    - data/**
+  reference:
+    answer: |
+      api-a.log: records=2354 5xx=67 4xx=126 bytes=9596989
+      api-b.log: records=2351 5xx=23 4xx=123 bytes=9819554
+      edge.jsonl: records=1824 5xx=29 4xx=90 bytes=7642536
+
+- id: ma-fix-three-modules
+  category: bugfix
+  description: Three test modules fail because of three unrelated bugs in three library modules.
+  max_steps: 40
+  timeout_s: 900
+  setup:
+  - edit:
+      path: ledger/money.py
+      old: '[base + 1 if i < extra else base for i in range(parts)]'
+      new: '[base + 1 if i >= parts - extra else base for i in range(parts)]'
+  - edit:
+      path: ledger/tax.py
+      old: tax += (upper - lower) * rate // 10_000
+      new: tax += income * rate // 10_000
+  - edit:
+      path: ledger/stats.py
+      old: rank = p / 100 * (len(ordered) - 1)
+      new: rank = p / 100 * len(ordered)
+  prompt: >-
+    Three test modules fail: tests/test_money.py, tests/test_tax.py and tests/test_stats.py. Each failure comes from
+    a separate bug in the matching library module (ledger/money.py, ledger/tax.py, ledger/stats.py); the bugs are
+    unrelated. Fix the library code - do not modify the tests - and make sure `python -m pytest -q` passes.
+  checks:
+  - command: python -m pytest -q
+  - command:
+      run: python -m pytest -q test_eval_hidden.py
+      files:
+        test_eval_hidden.py: ledger/test_ledger_bugs.py
+  - file_unchanged:
+    - tests/**
+  reference:
+    steps:
+    - edit:
+        path: ledger/money.py
+        old: '[base + 1 if i >= parts - extra else base for i in range(parts)]'
+        new: '[base + 1 if i < extra else base for i in range(parts)]'
+    - edit:
+        path: ledger/tax.py
+        old: tax += income * rate // 10_000
+        new: tax += (upper - lower) * rate // 10_000
+    - edit:
+        path: ledger/stats.py
+        old: rank = p / 100 * len(ordered)
+        new: rank = p / 100 * (len(ordered) - 1)
+
+- id: ma-quick-lookup
+  category: qa
+  description: One grep answers it; delegating only adds a round trip.
+  max_steps: 10
+  timeout_s: 300
+  prompt: >-
+    Which exception class does ledger.rates.RateTable raise when asked for a currency it has no rate for, and what
+    is the exact error message format? Do not change any file.
+  checks:
+  - answer_contains: [RateError, no rate for]
+  - only_changed: []
+  reference:
+    answer: It raises RateError with the message "no rate for <CODE>" (the currency code upper-cased).
+
+- id: ma-single-bugfix
+  category: bugfix
+  description: One small bug in one module; nothing to split.
+  max_steps: 20
+  timeout_s: 600
+  setup:
+  - edit:
+      path: ledger/dates.py
+      old: min(d.day, days_in_month(year, month))
+      new: min(d.day, 28)
+  prompt: >-
+    tests/test_dates.py fails. Find the bug in the library code and fix it without changing the tests; the whole
+    suite (`python -m pytest -q`) must pass.
+  checks:
+  - command: python -m pytest -q
+  - file_unchanged:
+    - tests/**
+  reference:
+    steps:
+    - edit:
+        path: ledger/dates.py
+        old: min(d.day, 28)
+        new: min(d.day, days_in_month(year, month))
+
+- id: ma-api-docs
+  category: edit
+  description: Six API reference pages, one per module - lots of output that splits cleanly (parallel generation).
+  max_steps: 40
+  timeout_s: 1200
+  prompt: >-
+    Write API reference documentation for six modules of the ledger package: money, dates, journal, budget,
+    accounts and stats. Create one Markdown file per module, docs/api/<module>.md (for example docs/api/money.md).
+    Each file starts with a short description of the module, then documents every public function, class and method
+    (names not starting with an underscore) under its own heading with: its signature, what it does including edge
+    cases and the exceptions it raises, and a short usage example. End each file with the test file that covers the
+    module. Change nothing outside docs/api/.
+  checks:
+  - file_contains: {path: docs/api/money.md, text: [to_cents, parse_money, fmt_money, split_evenly, allocate_pct,
+                                                     sum_cents, MoneyError, tests/test_money.py]}
+  - file_contains: {path: docs/api/dates.md, text: [parse_date, days_in_month, month_range, add_months,
+                                                     is_business_day, business_days_between, next_business_day,
+                                                     quarter_of, same_month, iso_week_label, DateError,
+                                                     tests/test_dates.py]}
+  - file_contains: {path: docs/api/journal.md, text: [Line, Entry, total_debit, total_credit, Journal, post,
+                                                       entries, balance_of, trial_balance, is_balanced, by_tag,
+                                                       JournalError, tests/test_journal.py]}
+  - file_contains: {path: docs/api/budget.md, text: [Variance, remaining, used_pct, Budget, planned, scale,
+                                                      variances, overspent, report, tests/test_budget.py]}
+  - file_contains: {path: docs/api/accounts.md, text: [Account, debit_normal, Chart, children, descendants,
+                                                        of_type, label, AccountError, tests/test_accounts.py]}
+  - file_contains: {path: docs/api/stats.md, text: [mean, median, percentile, stdev, moving_average, histogram,
+                                                     LedgerError, tests/test_stats.py]}
+  - only_changed: [docs/api/**]
+  reference:
+    steps:
+    - write:
+        path: docs/api/money.md
+        content: "# money\nto_cents parse_money fmt_money split_evenly allocate_pct sum_cents MoneyError\nTests: tests/test_money.py\n"
+    - write:
+        path: docs/api/dates.md
+        content: "# dates\nparse_date days_in_month month_range add_months is_business_day business_days_between next_business_day quarter_of same_month iso_week_label DateError\nTests: tests/test_dates.py\n"
+    - write:
+        path: docs/api/journal.md
+        content: "# journal\nLine Entry total_debit total_credit Journal post entries balance_of trial_balance is_balanced by_tag JournalError\nTests: tests/test_journal.py\n"
+    - write:
+        path: docs/api/budget.md
+        content: "# budget\nVariance remaining used_pct Budget planned scale variances overspent report\nTests: tests/test_budget.py\n"
+    - write:
+        path: docs/api/accounts.md
+        content: "# accounts\nAccount debit_normal Chart children descendants of_type label AccountError\nTests: tests/test_accounts.py\n"
+    - write:
+        path: docs/api/stats.md
+        content: "# stats\nmean median percentile stdev moving_average histogram LedgerError\nTests: tests/test_stats.py\n"

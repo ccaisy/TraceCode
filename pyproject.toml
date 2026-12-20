@@ -1,0 +1,63 @@
+[project]
+name = "tracecode"
+version = "0.1.0"
+description = "A layered agent harness (domain / application / adapters) with Anthropic and DeepSeek adapters"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.14.0",
+    "fastapi>=0.165.0",
+    "httpx>=0.28",
+    "httpx-sse>=0.4",
+    "openai>=3.60.0",
+    "redis>=8.2.0",
+    "sqlite-vec>=0.1.9",
+    "uvicorn>=0.55.0",
+]
+
+[project.scripts]
+tracecode = "tracecode:main"
+tracecode-server = "tracecode.server:main"
+tracecode-client = "tracecode.client.cli:main"
+tracecode-web = "tracecode.web.__main__:main"
+
+[project.optional-dependencies]
+otel = [
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
+]
+local-embed = [
+    "fastembed>=0.9.1",
+]
+web = [
+    "nicegui>=4.1.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "fakeredis[lua]>=2.41.0",
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.4",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]  # the top-level `evals` package
+addopts = "--basetemp=.pytest_tmp"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["evals/fixtures", "evals/hidden"]  # eval data: code that runs inside fixture workspaces
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

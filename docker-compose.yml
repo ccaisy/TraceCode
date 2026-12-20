@@ -1,0 +1,43 @@
+# docker compose up --build    then see docs/testing-guide.md, "阶段 5"
+#
+# The API runs turns, Redis holds session locks and rate-limit buckets, and every
+# `shell` call runs in its own throwaway container on the host's Docker daemon
+# (hence the socket mount: whoever controls the API container controls Docker,
+# so do not expose this compose file beyond a development machine).
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+
+  # Pulls the sandbox image at `up`, so the first shell call does not wait for it.
+  sandbox-image:
+    image: ${TRACECODE_SANDBOX_IMAGE:-python:3.12-slim}
+    command: ["true"]
+    restart: "no"
+
+  api:
+    build: .
+    ports: ["8000:8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TRACECODE_REDIS_URL: redis://redis:6379/0
+      TRACECODE_API_KEYS: ${TRACECODE_API_KEYS:-dev-key-alice=demo:alice,dev-key-bob=demo:bob}
+      TRACECODE_PROVIDER: ${TRACECODE_PROVIDER:-deepseek}
+      TRACECODE_SHELL: ${TRACECODE_SHELL:-docker}
+      TRACECODE_SANDBOX_IMAGE: ${TRACECODE_SANDBOX_IMAGE:-python:3.12-slim}
+      TRACECODE_DATA: /data
+      # Sandbox mounts are resolved by the host daemon: the host path of ./.data.
+      TRACECODE_SANDBOX_HOST_DIR: ${PWD}/.data
+    volumes:
+      - ./.data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      redis:
+        condition: service_healthy
+      sandbox-image:
+        condition: service_completed_successfully

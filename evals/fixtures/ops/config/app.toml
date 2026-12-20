@@ -1,0 +1,12 @@
+[server]
+host = "0.0.0.0"
+port = 8080
+workers = 4
+
+[logging]
+log_level = "warning"
+file = "logs/app.log"
+
+[database]
+url = "postgres://notes@db.internal:5432/notes"
+pool_size = 10

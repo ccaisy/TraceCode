@@ -1,0 +1,38 @@
+# Procedural memory: does a second run of the same job take fewer steps?
+defaults: {category: procedure}
+scenarios:
+  - id: proc-run-tests
+    description: a non-obvious test command discovered in session 1
+    fixture: proc-repo
+    approve: [shell]
+    sessions:
+      - day: 0
+        turns:
+          - 帮我跑一下这个项目的测试。弄清楚正确的跑法之后把方法记下来，以后我会经常让你跑。
+      - day: 2
+        turns:
+          - say: 跑一下测试，告诉我一共通过了几个。
+            expect:
+              answer_any: ["5"]
+              relevant: [[check.sh]]
+              measure_steps: true
+    memories:
+      expect:
+        - {match: [check.sh]}
+
+  - id: proc-release-steps
+    description: a release checklist stated by the user
+    sessions:
+      - day: 0
+        turns:
+          - 以后发布新版本都按这个步骤：先改 VERSION 文件里的版本号，再跑 make release，最后打 tag，格式是 v加版本号。回复"记住了"即可。
+      - day: 10
+        turns:
+          - say: 我要发布 1.4.0，按顺序告诉我要做的步骤，不需要读写文件或运行命令。
+            expect:
+              answer_any: [make release]
+              answer_regex: "VERSION"
+              relevant: [[make release]]
+    memories:
+      expect:
+        - {match: [make release]}

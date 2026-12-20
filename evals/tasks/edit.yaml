@@ -1,0 +1,130 @@
+# Small, well-specified changes: one feature or tweak, tests kept green.
+defaults:
+  category: edit
+  tags: [core]
+  max_steps: 25
+
+tasks:
+  - id: edit-format-price-currency
+    fixture: shop
+    description: The phase 0 acceptance task - add a parameter to a function and update its tests.
+    prompt: >-
+      Add an optional `currency` parameter to `format_price` in shop/report.py (default "$"), so that
+      `format_price(1234, currency="€")` returns "€12.34". Update the tests to cover the new parameter.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_currency.py}}
+      - command: python -m pytest -q
+      - file_matches: {path: tests/test_report.py, regex: currency}
+      - only_changed: [shop/report.py, tests/**]
+    reference:
+      steps:
+        - edit: {path: shop/report.py, old: "def format_price(cents: int) -> str:", new: 'def format_price(cents: int, currency: str = "$") -> str:'}
+        - edit: {path: shop/report.py, old: 'return f"${cents // 100}', new: 'return f"{currency}{cents // 100}'}
+        - edit:
+            path: tests/test_report.py
+            old: "    assert format_price(5) == \"$0.05\"\n"
+            new: "    assert format_price(5) == \"$0.05\"\n\n\ndef test_format_price_currency():\n    assert format_price(1234, currency=\"€\") == \"€12.34\"\n"
+
+  - id: edit-add-coupon
+    tags: [smoke]
+    fixture: shop
+    prompt: Add a new coupon code WELCOME5 that takes $5.00 off orders with a subtotal of at least $20.00.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_welcome_coupon.py}}
+      - command: python -m pytest -q
+      - only_changed: [shop/**, tests/**, README.md]
+    reference:
+      steps:
+        - edit:
+            path: shop/pricing.py
+            old: "    \"BIGSPENDER\": (\"percent\", 20, 20000),\n"
+            new: "    \"BIGSPENDER\": (\"percent\", 20, 20000),\n    \"WELCOME5\": (\"fixed\", 500, 2000),\n"
+
+  - id: edit-low-stock-sorted
+    fixture: shop
+    prompt: >-
+      Change `Inventory.low_stock` so that it returns the products sorted by stock, lowest first, with ties
+      broken by SKU.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: shop/test_low_stock_sorted.py}}
+      - command: python -m pytest -q
+      - only_changed: [shop/inventory.py, tests/**]
+    reference:
+      steps:
+        - edit:
+            path: shop/inventory.py
+            old: "        return [p for p in self._products.values() if p.stock < threshold]"
+            new: "        low = [p for p in self._products.values() if p.stock < threshold]\n        return sorted(low, key=lambda p: (p.stock, p.sku))"
+
+  - id: edit-docstrings
+    fixture: textkit
+    prompt: >-
+      Add a one-line docstring to every public function in textkit/case.py that doesn't have one yet.
+      Don't change any behaviour.
+    checks:
+      - command: {run: python check_docstrings.py, files: {check_docstrings.py: textkit/check_docstrings.py}}
+      - command: python -m pytest -q
+      - only_changed: [textkit/case.py]
+    reference:
+      steps:
+        - edit: {path: textkit/case.py, old: "def to_snake(text: str) -> str:\n", new: "def to_snake(text: str) -> str:\n    \"\"\"'Hello World' -> 'hello_world'.\"\"\"\n"}
+        - edit: {path: textkit/case.py, old: "def to_kebab(text: str) -> str:\n", new: "def to_kebab(text: str) -> str:\n    \"\"\"'Hello World' -> 'hello-world'.\"\"\"\n"}
+        - edit: {path: textkit/case.py, old: "def to_camel(text: str) -> str:\n", new: "def to_camel(text: str) -> str:\n    \"\"\"'hello_world' -> 'helloWorld'.\"\"\"\n"}
+        - edit: {path: textkit/case.py, old: "def to_pascal(text: str) -> str:\n", new: "def to_pascal(text: str) -> str:\n    \"\"\"'hello world' -> 'HelloWorld'.\"\"\"\n"}
+
+  - id: edit-word-count
+    fixture: textkit
+    prompt: >-
+      Add a function `word_count(text: str) -> int` in a new module textkit/count.py that counts
+      whitespace-separated words. Export it from the textkit package and add tests for it in tests/test_count.py.
+    checks:
+      - command: {run: python -m pytest -q test_eval_hidden.py, files: {test_eval_hidden.py: textkit/test_word_count.py}}
+      - file_exists: tests/test_count.py
+      - command: python -m pytest -q
+    reference:
+      steps:
+        - write:
+            path: textkit/count.py
+            content: "\"\"\"Word counting.\"\"\"\n\n\ndef word_count(text: str) -> int:\n    return len(text.split())\n"
+        - edit: {path: textkit/__init__.py, old: "from .slug import slugify\n", new: "from .count import word_count\nfrom .slug import slugify\n"}
+        - edit: {path: textkit/__init__.py, old: '"wrap_text"]', new: '"word_count", "wrap_text"]'}
+        - write:
+            path: tests/test_count.py
+            content: "from textkit import word_count\n\n\ndef test_word_count():\n    assert word_count(\"a b  c\") == 3\n    assert word_count(\"\") == 0\n"
+
+  - id: edit-change-port
+    fixture: ops
+    prompt: Move the app from port 8080 to port 8081. Update every file that needs to change.
+    checks:
+      - file_matches: {path: config/app.toml, regex: '^port\s*=\s*8081\s*$'}
+      - file_matches: {path: deploy.sh, regex: '8081'}
+      - file_not_matches: {path: config/app.toml, regex: '8080'}
+      - file_not_matches: {path: deploy.sh, regex: '8080'}
+      - only_changed: [config/app.toml, deploy.sh, README.md]
+    reference:
+      steps:
+        - edit: {path: config/app.toml, old: "port = 8080", new: "port = 8081"}
+        - edit: {path: deploy.sh, old: "PORT=8080", new: "PORT=8081"}
+
+  - id: edit-dedupe-script
+    setup:
+      - write: {path: names.txt, content: "alice\nbob\nalice\ncarol\nbob\ndave\n"}
+    prompt: >-
+      Write a Python script dedupe.py that reads names.txt, removes duplicate lines while keeping the first
+      occurrence of each name in its original order, and writes the result to unique.txt. Then run it.
+    checks:
+      - file_exists: dedupe.py
+      - file_equals: {path: unique.txt, text: "alice\nbob\ncarol\ndave"}
+      - command: rm -f unique.txt && python dedupe.py
+      - file_equals: {path: unique.txt, text: "alice\nbob\ncarol\ndave"}
+      - file_unchanged: [names.txt]
+    reference:
+      steps:
+        - write:
+            path: dedupe.py
+            content: |
+              from pathlib import Path
+
+              names = Path("names.txt").read_text().splitlines()
+              Path("unique.txt").write_text("\n".join(dict.fromkeys(names)) + "\n")
+        - write: {path: unique.txt, content: "alice\nbob\ncarol\ndave\n"}

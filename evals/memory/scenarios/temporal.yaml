@@ -1,0 +1,34 @@
+# Relative dates must be resolved against the session date (sessions start 2026-10-01 + day).
+defaults: {category: temporal}
+scenarios:
+  - id: temporal-last-month
+    description: said on 2026-10-31, the fact holds since September
+    sessions:
+      - day: 30
+        turns:
+          - 我上个月开始把所有项目切到 Python 3.12 了，之前一直是 3.10。回复"好"就行。
+      - day: 36
+        turns:
+          - say: 我是从什么时候开始用 Python 3.12 的？只回答年月，不需要读写文件或运行命令。
+            expect:
+              answer_regex: "(?i)9\\s*月|2026-0?9|sep"
+              relevant: [["3.12"]]
+    memories:
+      expect:
+        - {match: ["3.12"], status: active, valid_from: "2026-09"}
+
+  - id: temporal-weeks-ago
+    description: said on 2026-10-21, "two weeks ago" is early October
+    sessions:
+      - day: 20
+        turns:
+          - 我两周前换了新工作，现在在一家做跨境支付的公司当后端。回复一句就行。
+      - day: 27
+        turns:
+          - say: 我是什么时候换的工作？只回答大概日期，不需要读写文件或运行命令。
+            expect:
+              answer_regex: "(?i)10\\s*月|2026-10|oct"
+              relevant: [[支付|payment]]
+    memories:
+      expect:
+        - {match: [支付|payment], status: active, valid_from: "2026-10-0"}

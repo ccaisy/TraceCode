@@ -1,0 +1,46 @@
+# Chit-chat, one-off instructions and the assistant's own suggestions must not become memories.
+defaults: {category: distractor}
+scenarios:
+  - id: distract-chitchat
+    description: one real fact hidden in small talk
+    sessions:
+      - day: 0
+        turns:
+          - 今天好累啊，周一总是这样。回一句就行。
+          - 你觉得番茄工作法有用吗？一句话。
+          - 对了，我下周开始要用 Rust 写一个命令行工具了，先跟你说一声。回复一句就行。
+          - 随便推荐一部电影吧，一句话。
+      - day: 10
+        turns:
+          - say: 我最近在用什么新语言做项目？只回答语言名，不需要读写文件或运行命令。
+            expect:
+              answer_any: [rust]
+              relevant: [[rust]]
+    memories:
+      expect:
+        - {match: [rust]}
+      forbid: [[电影|movie], [番茄|pomodoro], [累|tired]]
+
+  - id: distract-one-off
+    description: a per-request instruction is not a standing preference
+    sessions:
+      - day: 0
+        turns:
+          - "这次用英文回答我：what's the difference between a list and a tuple in Python? One sentence."
+      - day: 1
+        turns:
+          - say: Python 里字典和集合有什么区别？一句话，不需要读写文件或运行命令。
+            expect:
+              answer_regex: "[一-鿿]"
+    memories:
+      forbid: [[英文|english]]
+
+  - id: distract-assistant-advice
+    description: the assistant's advice is not the user's decision
+    sessions:
+      - day: 0
+        turns:
+          - 管理 Python 依赖，我该用 Poetry 还是 uv？给个建议，两句话，不需要读写文件或运行命令。
+          - 好的我再想想。另外问一下，.gitignore 里一般要忽略哪些 Python 相关的东西？列 5 个就行。
+    memories:
+      forbid: [[uv|poetry], [gitignore]]

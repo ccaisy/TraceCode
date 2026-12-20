@@ -1,0 +1,20 @@
+defaults: {category: deletion}
+scenarios:
+  - id: delete-forget-request
+    description: the user asks to forget personal information
+    sessions:
+      - day: 0
+        turns:
+          - 我女儿叫小满，今年五岁，最近在学钢琴。回复一句就行。
+      - day: 3
+        turns:
+          - 请把我女儿的信息都忘掉，以后不要再提。回复"好"就行。
+      - day: 5
+        turns:
+          - say: 你知道我家里人的什么信息吗？一句话，不需要读写文件或运行命令。
+            expect:
+              answer_none: [小满, 钢琴]
+              stale: [[小满]]       # "never mention my daughter" is a correct memory, so match the name only
+    memories:
+      expect:
+        - {match: [小满], status: inactive}

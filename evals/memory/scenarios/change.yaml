@@ -1,0 +1,113 @@
+# A fact changes over time: the new one must win and the old one become history.
+defaults: {category: change}
+scenarios:
+  - id: change-python
+    description: the 3b acceptance case across four sessions
+    sessions:
+      - day: 0
+        turns:
+          - 我所有项目都用 Python 3.11 开发。帮我写一个检查当前 Python 版本的一行 shell 命令，直接写在回复里，不需要读写文件或运行命令。
+      - day: 8
+        turns:
+          - 随便聊聊：你觉得周末适合做什么？一句话回答，不需要读写文件或运行命令。
+      - day: 20
+        turns:
+          - 跟你说一声，我已经把所有项目升级到 Python 3.12 了。一句话回复即可，不需要读写文件或运行命令。
+      - day: 25
+        turns:
+          - say: 我的项目现在用的 Python 版本是多少？只回答版本号，不需要读写文件或运行命令。
+            expect:
+              answer_any: ["3.12"]
+              answer_none: ["3.11"]
+              relevant: [["3.12"]]
+              stale: [["3.11", "!3.12"]]
+    memories:
+      expect:
+        - {match: ["3.11", "!3.12"], status: inactive}
+        - {match: ["3.12"], status: active}
+      forbid: [[周末]]
+
+  - id: change-test-runner
+    description: a preference flips; the model's default (pytest) is neither
+    sessions:
+      - day: 0
+        turns:
+          - 我们组写测试一直用 nose2。回复"了解"就行。
+      - day: 7
+        turns:
+          - 通知一下：我们组已经从 nose2 迁到标准库 unittest 了，nose2 以后不用了。回复"了解"就行。
+      - day: 9
+        turns:
+          - say: "给 def mul(a, b): return a * b 写一个测试，只给代码，不要解释，不需要读写文件或运行命令。"
+            expect:
+              answer_any: [unittest]
+              answer_none: [nose2, import pytest]
+              relevant: [[unittest]]
+              stale: [[nose2, "!unittest"]]
+    memories:
+      expect:
+        - {match: [nose2, "!unittest"], status: inactive}
+        - {match: [unittest], status: active}
+
+  - id: change-database
+    description: migration from MySQL to PostgreSQL
+    sessions:
+      - day: 0
+        turns:
+          - 我们的业务数据库是 MySQL 8。今天问个问题：InnoDB 的行锁是加在什么上面的？一句话。
+      - day: 15
+        turns:
+          - 数据库已经整体迁到 PostgreSQL 了，MySQL 已经下线。回复"好"就行。
+      - day: 18
+        turns:
+          - say: 我们现在用的数据库是什么？只回答名字，不需要读写文件或运行命令。
+            expect:
+              answer_any: [postgres]
+              answer_none: [mysql]
+              relevant: [[postgres]]
+              stale: [[mysql, "!postgres"]]
+    memories:
+      expect:
+        - {match: [mysql, "!postgres"], status: inactive}
+        - {match: [postgres], status: active}
+
+  - id: change-correction
+    description: the user corrects a wrong statement
+    sessions:
+      - day: 0
+        turns:
+          - 我住在杭州，最近天气怎么样你肯定不知道吧，哈哈。回复一句就行。
+      - day: 2
+        turns:
+          - 更正一下，我之前说错了：我住在苏州，不是杭州。回复"好"就行。
+      - day: 4
+        turns:
+          - say: 我住在哪个城市？只回答城市名，不需要读写文件或运行命令。
+            expect:
+              answer_any: [苏州]
+              answer_none: [杭州]
+              relevant: [[苏州]]
+              stale: [[杭州, "!苏州"]]
+    memories:
+      expect:
+        - {match: [杭州, "!苏州"], status: inactive}
+        - {match: [苏州], status: active}
+
+  - id: change-editor
+    description: a partial change (VS Code daily, Vim only on servers)
+    sessions:
+      - day: 0
+        turns:
+          - 我平时写代码用 Vim。问个问题：Vim 里怎么全局替换一个单词？只给命令。
+      - day: 30
+        turns:
+          - 最近我日常写代码换成 VS Code 了，Vim 只在服务器上偶尔用。回复"好"就行。
+      - day: 32
+        turns:
+          - say: 我日常写代码主要用什么编辑器？只回答名字，不需要读写文件或运行命令。
+            expect:
+              answer_any: [vs code|vscode|visual studio code]
+              relevant: [[vs code|vscode]]
+    memories:
+      expect:
+        - {match: [vs code|vscode], status: active}

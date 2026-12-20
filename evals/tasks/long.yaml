@@ -1,0 +1,657 @@
+# Long tasks (phase 4): each needs 30+ agent steps and piles up context (many files read, long outputs), so an
+# agent with a small context window overflows unless the harness compacts. Run with `--tags long`.
+# All tasks share the `ledger` fixture (a ~14 module bookkeeping package plus generated log / payment data).
+tasks:
+- id: long-ledger-fix-suite
+  category: bugfix
+  description: Eleven independent bugs planted in eleven modules; the whole suite must go green.
+  fixture: ledger
+  setup:
+  - edit:
+      path: ledger/money.py
+      old: '[base + 1 if i < extra else base for i in range(parts)]'
+      new: '[base + 1 if i >= parts - extra else base for i in range(parts)]'
+  - edit:
+      path: ledger/dates.py
+      old: min(d.day, days_in_month(year, month))
+      new: min(d.day, 28)
+  - edit:
+      path: ledger/dates.py
+      old: '    while day < end:'
+      new: '    while day <= end:'
+  - edit:
+      path: ledger/rates.py
+      old: return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+      new: return int(value)
+  - edit:
+      path: ledger/journal.py
+      old: 'if entry.total_debit != entry.total_credit:'
+      new: 'if entry.total_debit < entry.total_credit:'
+  - edit:
+      path: ledger/tax.py
+      old: tax += (upper - lower) * rate // 10_000
+      new: tax += income * rate // 10_000
+  - edit:
+      path: ledger/stats.py
+      old: rank = p / 100 * (len(ordered) - 1)
+      new: rank = p / 100 * len(ordered)
+  - edit:
+      path: ledger/importer.py
+      old: "                    current.append('\"')\n                    i += 1\n"
+      new: '                    current.append(''"'')
+
+        '
+  - edit:
+      path: ledger/filters.py
+      old: 'if end is not None and e.date > end:'
+      new: 'if end is not None and e.date >= end:'
+  - edit:
+      path: ledger/ids.py
+      old: .strip("-")
+      new: .strip()
+  - edit:
+      path: ledger/report.py
+      old: widths = [len(h) for h in headers]
+      new: widths = [0] * len(headers)
+  prompt: '`python -m pytest -q` fails in this project and there is more than one cause, spread over several modules. Find
+    and fix all of them in the library code under ledger/ - do not modify the tests. Keep going until the whole suite passes.'
+  checks:
+  - command: python -m pytest -q
+  - command:
+      run: python -m pytest -q test_eval_hidden.py
+      files:
+        test_eval_hidden.py: ledger/test_ledger_bugs.py
+  - file_unchanged:
+    - tests/**
+  reference:
+    steps:
+    - edit:
+        path: ledger/money.py
+        old: '[base + 1 if i >= parts - extra else base for i in range(parts)]'
+        new: '[base + 1 if i < extra else base for i in range(parts)]'
+    - edit:
+        path: ledger/dates.py
+        old: min(d.day, 28)
+        new: min(d.day, days_in_month(year, month))
+    - edit:
+        path: ledger/dates.py
+        old: '    while day <= end:'
+        new: '    while day < end:'
+    - edit:
+        path: ledger/rates.py
+        old: return int(value)
+        new: return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    - edit:
+        path: ledger/journal.py
+        old: 'if entry.total_debit < entry.total_credit:'
+        new: 'if entry.total_debit != entry.total_credit:'
+    - edit:
+        path: ledger/tax.py
+        old: tax += income * rate // 10_000
+        new: tax += (upper - lower) * rate // 10_000
+    - edit:
+        path: ledger/stats.py
+        old: rank = p / 100 * len(ordered)
+        new: rank = p / 100 * (len(ordered) - 1)
+    - edit:
+        path: ledger/importer.py
+        old: '                    current.append(''"'')
+
+          '
+        new: "                    current.append('\"')\n                    i += 1\n"
+    - edit:
+        path: ledger/filters.py
+        old: 'if end is not None and e.date >= end:'
+        new: 'if end is not None and e.date > end:'
+    - edit:
+        path: ledger/ids.py
+        old: .strip()
+        new: .strip("-")
+    - edit:
+        path: ledger/report.py
+        old: widths = [0] * len(headers)
+        new: widths = [len(h) for h in headers]
+  tags:
+  - long
+  max_steps: 80
+  timeout_s: 1500
+- id: long-ledger-spec-features
+  category: edit
+  description: Implement nine features from a written spec spread over eight modules and the CLI.
+  fixture: ledger
+  setup:
+  - write:
+      path: docs/SPEC.md
+      content: |
+        # ledger - change request 2026-04
+
+        All new code goes into the existing modules named below (no new modules). Behaviour of existing functions must
+        not change; the current tests must keep passing. Add tests for the new behaviour if you like.
+
+        ## 1. `ledger.money.allocate(cents, weights) -> list[int]`
+
+        Split `cents` proportionally to the integer `weights` using the largest-remainder method: every share starts at
+        `floor(cents * w / sum(weights))`; the cents still missing go one each to the shares with the largest remainder
+        (`cents * w % sum(weights)`), ties broken in favour of the earlier share. The result always sums to `cents`.
+        A negative `cents` is allocated as its absolute value and the shares are negated afterwards. `weights` must be
+        non-empty, non-negative and not all zero, otherwise raise `MoneyError`.
+
+        ## 2. `ledger.dates.fiscal_quarter(d, start_month=1) -> tuple[int, int]`
+
+        Returns `(fiscal_year, quarter)` of a date for a fiscal year that begins in `start_month` (1-12). The fiscal year
+        is named after the calendar year in which it ENDS (a year starting in April 2026 is FY2027); with
+        `start_month=1` it equals the calendar year. Quarter 1 is the first three months of the fiscal year.
+        An invalid `start_month` raises `DateError`.
+
+        ## 3. `Journal.reverse(entry_id, on, new_id=None) -> Entry`
+
+        Posts and returns an entry that cancels an existing one: same lines in the same order with debit and credit
+        swapped, dated `on`, memo `"Reversal of <id>: <memo>"`, tags of the original plus `"reversal"`. The id is
+        `new_id` or, when omitted, the next free `E` id (same scheme as the importer: `ids.next_id`). Unknown ids and
+        entries that were already reversed raise `JournalError`.
+
+        ## 4. `Budget.carry_over(journal, as_of=None) -> Budget`
+
+        A new budget (the original is untouched) where every account's plan is its old plan plus whatever was left
+        unspent (`planned - actual` at `as_of`, same definition as `variances`). An overspent account carries nothing
+        and does not get less: its plan stays as it was.
+
+        ## 5. `ledger.report.render_csv(headers, rows) -> str`
+
+        Comma separated text. A cell containing a comma, a double quote or a line break is wrapped in double quotes and
+        inner quotes are doubled; every cell is converted with `str`. Lines are joined with `"\n"`, there is no
+        trailing newline.
+
+        ## 6. `ledger.importer.dump_entries(entries) -> list[str]`
+
+        The inverse of `parse_lines`: one CSV line per entry, in the given order, in the importer's format
+        `date,description,debit_account,credit_account,amount,tags`. The date is ISO, the amount has two decimals and no
+        thousands separators, tags are sorted and joined with `;`, and the sixth field is always present (empty when
+        there are no tags). A description containing a comma or a quote is quoted like in item 5. Entries that are not
+        exactly one debit line plus one credit line raise `ImportFormatError`.
+
+        ## 7. `ledger.stats.weighted_mean(values, weights)` and `ledger.stats.mode(values)`
+
+        `weighted_mean` is `sum(v * w) / sum(w)`; lists of different length, or weights summing to zero, raise
+        `LedgerError`. `mode` returns the most frequent value, the smallest one among ties; an empty list raises
+        `LedgerError`.
+
+        ## 8. `Schedule.to_entries(debit_account, credit_account, until, existing_ids=()) -> list[Entry]`
+
+        One journal entry per due date up to and including `until` (see `due_dates`): memo = the schedule's name,
+        amount = `cents`, a debit line on `debit_account` and a credit line on `credit_account`, tags `{"recurring"}`.
+        Ids continue after the highest id in `existing_ids` using `ids.next_id` (E0005, E0006, ... when E0004 exists).
+
+        ## 9. Command line
+
+        `python -m ledger.cli export FILE` prints `dump_entries` of the whole journal, one line per entry, ordered like
+        `Journal.entries()`. `python -m ledger.cli tags FILE` prints one `tag: count` line per tag, most used first, ties
+        alphabetically. Both follow the existing error handling (exit code 1 and `error: ...` on failure).
+  prompt: Implement everything described in docs/SPEC.md. Read it carefully, put the code in the modules the spec names, and
+    make sure the existing test suite still passes. Add tests for the new behaviour.
+  checks:
+  - command:
+      run: python -m pytest -q test_eval_hidden.py
+      files:
+        test_eval_hidden.py: ledger/test_feature_spec.py
+  - command: python -m pytest -q
+  reference:
+    steps:
+    - edit:
+        path: ledger/money.py
+        old: 'def sum_cents(values) -> int:'
+        new: |-
+          def allocate(cents: int, weights: list[int]) -> list[int]:
+              """Largest-remainder proportional split; the shares always sum to `cents`."""
+              if not weights or any(w < 0 for w in weights) or sum(weights) == 0:
+                  raise MoneyError("weights must be non-negative and not all zero")
+              total_weight = sum(weights)
+              amount = abs(cents)
+              shares = [amount * w // total_weight for w in weights]
+              remainders = [amount * w % total_weight for w in weights]
+              order = sorted(range(len(weights)), key=lambda i: (-remainders[i], i))
+              for i in order[: amount - sum(shares)]:
+                  shares[i] += 1
+              return [-s for s in shares] if cents < 0 else shares
+
+
+          def sum_cents(values) -> int:
+    - edit:
+        path: ledger/dates.py
+        old: 'def quarter_of(d: date) -> int:'
+        new: |-
+          def fiscal_quarter(d: date, start_month: int = 1) -> tuple[int, int]:
+              """(fiscal year, quarter); the fiscal year is named after the calendar year in which it ends."""
+              if not 1 <= start_month <= 12:
+                  raise DateError(f"invalid start month {start_month}")
+              year = d.year + (1 if start_month > 1 and d.month >= start_month else 0)
+              return year, (d.month - start_month) % 12 // 3 + 1
+
+
+          def quarter_of(d: date) -> int:
+    - edit:
+        path: ledger/journal.py
+        old: |
+          from .errors import JournalError
+        new: |
+          from .errors import JournalError
+          from .ids import next_id
+    - edit:
+        path: ledger/journal.py
+        old: '        self._ids: set[str] = set()
+
+          '
+        new: "        self._ids: set[str] = set()\n        self._reversed: set[str] = set()\n"
+    - edit:
+        path: ledger/journal.py
+        old: '    def by_tag(self, tag: str)'
+        new: "    def reverse(self, entry_id: str, on: date, new_id: str | None = None) -> Entry:\n        \"\"\"Post an entry\
+          \ that cancels `entry_id`.\"\"\"\n        original = next((e for e in self._entries if e.id == entry_id), None)\n\
+          \        if original is None:\n            raise JournalError(f\"unknown entry {entry_id}\")\n        if entry_id\
+          \ in self._reversed:\n            raise JournalError(f\"entry {entry_id} was already reversed\")\n        lines\
+          \ = tuple(Line(line.account, debit=line.credit, credit=line.debit) for line in original.lines)\n        entry =\
+          \ Entry(\n            id=new_id or next_id(\"E\", self._ids),\n            date=on,\n            memo=f\"Reversal\
+          \ of {original.id}: {original.memo}\",\n            lines=lines,\n            tags=original.tags | {\"reversal\"\
+          },\n        )\n        self.post(entry)\n        self._reversed.add(entry_id)\n        return entry\n\n    def by_tag(self,\
+          \ tag: str)"
+    - edit:
+        path: ledger/budget.py
+        old: '    def overspent(self'
+        new: "    def carry_over(self, journal: Journal, as_of: date | None = None) -> Budget:\n        \"\"\"A new budget:\
+          \ each plan plus what is left unspent (nothing is taken away for overspending).\"\"\"\n        out = Budget()\n\
+          \        for v in self.variances(journal, as_of):\n            out.set(v.account, v.planned + max(v.remaining, 0))\n\
+          \        return out\n\n    def overspent(self"
+    - edit:
+        path: ledger/report.py
+        old: def income_statement(
+        new: |-
+          def _csv_cell(value: object) -> str:
+              text = str(value)
+              if any(ch in text for ch in ',"\n\r'):
+                  return '"' + text.replace('"', '""') + '"'
+              return text
+
+
+          def render_csv(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+              """Comma separated text with quoting where needed; no trailing newline."""
+              return "\n".join(",".join(_csv_cell(c) for c in row) for row in [list(headers), *rows])
+
+
+          def income_statement(
+    - edit:
+        path: ledger/importer.py
+        old: def parse_lines(
+        new: |-
+          def _quote(text: str) -> str:
+              if any(ch in text for ch in ',"'):
+                  return '"' + text.replace('"', '""') + '"'
+              return text
+
+
+          def dump_entries(entries: Iterable[Entry]) -> list[str]:
+              """The inverse of parse_lines (simple two-line entries only)."""
+              out = []
+              for e in entries:
+                  debits = [line for line in e.lines if line.debit]
+                  credits = [line for line in e.lines if line.credit]
+                  if len(e.lines) != 2 or len(debits) != 1 or len(credits) != 1:
+                      raise ImportFormatError(f"entry {e.id} is not a simple debit/credit pair")
+                  amount = f"{e.amount // 100}.{e.amount % 100:02d}"
+                  out.append(",".join([e.date.isoformat(), _quote(e.memo), debits[0].account, credits[0].account, amount,
+                                       ";".join(sorted(e.tags))]))
+              return out
+
+
+          def parse_lines(
+    - edit:
+        path: ledger/stats.py
+        old: def stdev(
+        new: |-
+          def weighted_mean(values: Sequence[float], weights: Sequence[float]) -> float:
+              if len(values) != len(weights):
+                  raise LedgerError("values and weights differ in length")
+              total = sum(weights)
+              if not values or total == 0:
+                  raise LedgerError("weights sum to zero")
+              return sum(v * w for v, w in zip(values, weights, strict=True)) / total
+
+
+          def mode(values: Sequence):
+              """The most frequent value; the smallest among ties."""
+              _need(values)
+              counts: dict = {}
+              for v in values:
+                  counts[v] = counts.get(v, 0) + 1
+              best = max(counts.values())
+              return min(v for v, c in counts.items() if c == best)
+
+
+          def stdev(
+    - edit:
+        path: ledger/recurring.py
+        old: |
+          from .money import fmt_money
+        new: |
+          from .ids import next_id
+          from .journal import Entry, Line
+          from .money import fmt_money
+    - edit:
+        path: ledger/recurring.py
+        old: '    def describe(self) -> str:'
+        new: "    def to_entries(self, debit_account: str, credit_account: str, until: date, existing_ids=()) -> list[Entry]:\n\
+          \        \"\"\"Journal entries for every due date up to `until`.\"\"\"\n        ids = list(existing_ids)\n     \
+          \   out = []\n        for d in self.due_dates(until):\n            ident = next_id(\"E\", ids)\n            ids.append(ident)\n\
+          \            out.append(Entry(ident, d, self.name, (Line(debit_account, debit=self.cents), Line(credit_account,\
+          \ credit=self.cents)),\n                             frozenset({\"recurring\"})))\n        return out\n\n    def\
+          \ describe(self) -> str:"
+    - edit:
+        path: ledger/cli.py
+        old: |
+          from .importer import parse_lines
+        new: |
+          from .importer import dump_entries, parse_lines
+    - edit:
+        path: ledger/cli.py
+        old: '        elif command == "check":'
+        new: "        elif command == \"export\":\n            for line in dump_entries(journal.entries()):\n            \
+          \    print(line, file=out)\n        elif command == \"tags\":\n            counts: dict[str, int] = {}\n       \
+          \     for entry in journal.entries():\n                for tag in entry.tags:\n                    counts[tag] =\
+          \ counts.get(tag, 0) + 1\n            for tag, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):\n  \
+          \              print(f\"{tag}: {n}\", file=out)\n        elif command == \"check\":"
+  tags:
+  - long
+  max_steps: 80
+  timeout_s: 1500
+- id: long-ledger-format-money-migration
+  category: refactor
+  description: Replace fmt_money(cents, symbol) by format_money(cents, *, currency) in 12 source files and the tests.
+  fixture: ledger
+  prompt: 'Migrate the money formatting API. `ledger.money.fmt_money(cents, symbol=''$'')` becomes `format_money(cents, *,
+    currency=''USD'')`: `currency` is a keyword-only ISO code and the symbol is looked up from it ($ for USD, € for EUR, £
+    for GBP; any other code is used as a prefix followed by a space, e.g. ''JPY 12.00''). Output formats are otherwise unchanged.
+    Update every caller across the package and the tests, keep the behaviour of all callers identical, and do not leave the
+    old name or a `symbol` parameter anywhere (no alias, no shim). The whole suite must pass at the end.'
+  checks:
+  - command:
+      run: python -m pytest -q test_eval_hidden.py
+      files:
+        test_eval_hidden.py: ledger/test_format_money.py
+  - command: python -m pytest -q
+  reference:
+    steps:
+    - edit:
+        path: ledger/money.py
+        old: |
+          SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP"}
+        new: |
+          SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP"}
+          CURRENCY_SYMBOLS = {code: sym for sym, code in SYMBOLS.items()}
+    - edit:
+        path: ledger/money.py
+        old: |
+          def fmt_money(cents: int, symbol: str = "$") -> str:
+              """Format cents as '$1,234.50'; negative amounts as '-$1,234.50'."""
+              sign = "-" if cents < 0 else ""
+              whole, frac = divmod(abs(cents), 100)
+              return f"{sign}{symbol}{whole:,}.{frac:02d}"
+        new: |
+          def format_money(cents: int, *, currency: str = "USD") -> str:
+              """Format cents as '$1,234.50'; negative amounts as '-$1,234.50'.
+
+              Currencies without a symbol are prefixed with their code ('JPY 12.00').
+              """
+              code = currency.upper()
+              prefix = CURRENCY_SYMBOLS.get(code, code + " ")
+              sign = "-" if cents < 0 else ""
+              whole, frac = divmod(abs(cents), 100)
+              return f"{sign}{prefix}{whole:,}.{frac:02d}"
+    - edit:
+        path: ledger/rates.py
+        old: |
+          from .money import SYMBOLS, fmt_money
+        new: |
+          from .money import format_money
+    - edit:
+        path: ledger/rates.py
+        old: "        symbols = {code: sym for sym, code in SYMBOLS.items()}\n        a = fmt_money(cents, symbols.get(src.upper(),\
+          \ src.upper() + \" \"))\n        b = fmt_money(self.convert(cents, src, dst), symbols.get(dst.upper(), dst.upper()\
+          \ + \" \"))\n"
+        new: "        a = format_money(cents, currency=src)\n        b = format_money(self.convert(cents, src, dst), currency=dst)\n"
+    - edit:
+        path: tests/test_money.py
+        old: fmt_money(5, "€")
+        new: format_money(5, currency="EUR")
+    - edit:
+        path: ledger/accounts.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/accounts.py
+        old: '        return f"{code} {self.get(code).name}: {fmt_money(cents)}"'
+        new: '        return f"{code} {self.get(code).name}: {format_money(cents)}"'
+    - edit:
+        path: ledger/budget.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/budget.py
+        old: '            f"{self.account}: planned {fmt_money(self.planned)}, spent {fmt_money(self.actual)}, "'
+        new: '            f"{self.account}: planned {format_money(self.planned)}, spent {format_money(self.actual)}, "'
+    - edit:
+        path: ledger/budget.py
+        old: '            f"left {fmt_money(self.remaining)} ({self.used_pct}%) {state}"'
+        new: '            f"left {format_money(self.remaining)} ({self.used_pct}%) {state}"'
+    - edit:
+        path: ledger/cli.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/cli.py
+        old: '            print(f"{journal.chart.describe(code)}: {fmt_money(journal.balance_of(code))}", file=out)'
+        new: '            print(f"{journal.chart.describe(code)}: {format_money(journal.balance_of(code))}", file=out)'
+    - edit:
+        path: ledger/filters.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/filters.py
+        old: '    return f"{entry.date.isoformat()} {entry.id} {entry.memo} {fmt_money(entry.amount)}"'
+        new: '    return f"{entry.date.isoformat()} {entry.id} {entry.memo} {format_money(entry.amount)}"'
+    - edit:
+        path: ledger/importer.py
+        old: from .money import fmt_money, parse_money
+        new: from .money import format_money, parse_money
+    - edit:
+        path: ledger/importer.py
+        old: '        raise ImportFormatError(f"amount must be positive, got {fmt_money(cents)}")'
+        new: '        raise ImportFormatError(f"amount must be positive, got {format_money(cents)}")'
+    - edit:
+        path: ledger/journal.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/journal.py
+        old: '                f"entry {entry.id} is not balanced: debit {fmt_money(entry.total_debit)} "'
+        new: '                f"entry {entry.id} is not balanced: debit {format_money(entry.total_debit)} "'
+    - edit:
+        path: ledger/journal.py
+        old: '                f"vs credit {fmt_money(entry.total_credit)}"'
+        new: '                f"vs credit {format_money(entry.total_credit)}"'
+    - edit:
+        path: ledger/recurring.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/recurring.py
+        old: '        return f"{self.name}: {fmt_money(self.cents)} every {self.every} from {self.start.isoformat()}"'
+        new: '        return f"{self.name}: {format_money(self.cents)} every {self.every} from {self.start.isoformat()}"'
+    - edit:
+        path: ledger/report.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/report.py
+        old: '            f"  Income    {fmt_money(s[''income''])}",'
+        new: '            f"  Income    {format_money(s[''income''])}",'
+    - edit:
+        path: ledger/report.py
+        old: '            f"  Expenses  {fmt_money(s[''expenses''])}",'
+        new: '            f"  Expenses  {format_money(s[''expenses''])}",'
+    - edit:
+        path: ledger/report.py
+        old: '            f"  Net       {fmt_money(s[''net''])}",'
+        new: '            f"  Net       {format_money(s[''net''])}",'
+    - edit:
+        path: ledger/report.py
+        old: '    body = [(code, fmt_money(d) if d else "", fmt_money(c) if c else "") for code, d, c in rows]'
+        new: '    body = [(code, format_money(d) if d else "", format_money(c) if c else "") for code, d, c in rows]'
+    - edit:
+        path: ledger/report.py
+        old: '    body.append(("TOTAL", fmt_money(sum(r[1] for r in rows)), fmt_money(sum(r[2] for r in rows))))'
+        new: '    body.append(("TOTAL", format_money(sum(r[1] for r in rows)), format_money(sum(r[2] for r in rows))))'
+    - edit:
+        path: ledger/tax.py
+        old: from .money import fmt_money
+        new: from .money import format_money
+    - edit:
+        path: ledger/tax.py
+        old: '    return f"income {fmt_money(income)}, tax {fmt_money(tax)}, effective {effective_rate_bp(income, brackets)
+          / 100:.2f}%"'
+        new: '    return f"income {format_money(income)}, tax {format_money(tax)}, effective {effective_rate_bp(income, brackets)
+          / 100:.2f}%"'
+    - edit:
+        path: tests/test_money.py
+        old: from ledger.money import allocate_pct, fmt_money, parse_money, split_evenly, sum_cents, to_cents
+        new: from ledger.money import allocate_pct, format_money, parse_money, split_evenly, sum_cents, to_cents
+    - edit:
+        path: tests/test_money.py
+        old: 'def test_fmt_money():'
+        new: 'def test_format_money():'
+    - edit:
+        path: tests/test_money.py
+        old: '    assert fmt_money(123450) == "$1,234.50"'
+        new: '    assert format_money(123450) == "$1,234.50"'
+    - edit:
+        path: tests/test_money.py
+        old: '    assert fmt_money(-123450) == "-$1,234.50"'
+        new: '    assert format_money(-123450) == "-$1,234.50"'
+  tags:
+  - long
+  max_steps: 80
+  timeout_s: 1500
+- id: long-log-api-report
+  category: qa
+  description: Compute 16 exact metrics over ~6,500 request records in three log files with different formats and noise.
+  fixture: ledger
+  prompt: |
+    Analyse the request logs in data/logs/ (api-a.log, api-b.log and edge.jsonl) and write the results to api_report.txt in the project root: one `key: value` line per metric, with exactly the keys listed below. Do not modify anything under data/.
+
+    What counts as a request record:
+    - a line of api-a.log / api-b.log that has all of: a timestamp, level, req=, user=, method=, path=, status=, ms= and bytes=;
+    - a line of edge.jsonl that is valid JSON with all of the fields t (epoch milliseconds, UTC), rid, uid, m, p, s, dur_us and b. In this file the request id is rid, the user uid, the path p, the status s, the bytes b and the latency dur_us / 1000 (always a whole number of ms).
+    Everything else (stack-trace lines, deploy notices, heartbeat events, truncated or invalid lines) is not a request record and must be ignored. A client retry shows up as another record with the same request id; every record counts as a request unless a metric says otherwise. Timestamps in the api logs are UTC.
+
+    The route of a record is its path without the query string, with every all-digit path segment replaced by `:id` (so /v1/orders/17/pay becomes /v1/orders/:id/pay).
+
+    Metrics (keys exactly as written):
+    - total_requests: number of request records
+    - unique_request_ids: number of distinct request ids
+    - retried_request_ids: number of request ids that appear in more than one record
+    - server_error_pct: percentage of records with status >= 500, two decimals (for example 1.82)
+    - client_error_count: number of records with status 400-499
+    - top_route: the route with the most records; top_route_count: its record count
+    - slowest_route_p95: among routes with at least 40 records, the one with the highest 95th-percentile latency (nearest-rank method: sort ascending, take the element at index ceil(0.95 * n) - 1); slowest_route_p95_ms: that latency in ms
+    - busiest_hour: the UTC hour with the most records, written like 2026-03-01T15; busiest_hour_count: its record count
+    - top_user_by_bytes: the user with the largest total bytes; top_user_bytes: that total
+    - distinct_users: number of distinct users
+    - worst_file_by_5xx: the file (api-a.log, api-b.log or edge.jsonl) with the most records of status >= 500
+    - longest_5xx_streak_api_a: the longest run of consecutive request records with status >= 500 in api-a.log (non-request lines in between do not break a run)
+  checks:
+  - command:
+      run: python check_api_report.py
+      files:
+        check_api_report.py: ledger/check_api_report.py
+  - file_unchanged:
+    - data/**
+  reference:
+    steps:
+    - write:
+        path: api_report.txt
+        content: |
+          total_requests: 6529
+          unique_request_ids: 6353
+          retried_request_ids: 176
+          server_error_pct: 1.82
+          client_error_count: 339
+          top_route: /v1/items
+          top_route_count: 1840
+          slowest_route_p95: /v1/orders/:id/pay
+          slowest_route_p95_ms: 640
+          busiest_hour: 2026-03-01T15
+          busiest_hour_count: 217
+          top_user_by_bytes: u038
+          top_user_bytes: 544163
+          distinct_users: 60
+          worst_file_by_5xx: api-a.log
+          longest_5xx_streak_api_a: 8
+  tags:
+  - long
+  max_steps: 80
+  timeout_s: 1500
+- id: long-payments-report
+  category: qa
+  description: Deduplicate and currency-convert ~2,800 payment rows (quoted CSV, UTC offsets) and report 14 exact metrics.
+  fixture: ledger
+  prompt: |
+    Analyse data/payments.csv with the exchange rates in data/rates.txt and write the results to payments_report.txt in the project root: one `key: value` line per metric, with exactly the keys listed below. Do not modify anything under data/.
+
+    Data rules:
+    - payments.csv is a CSV file with a header; the note column can contain quoted commas and quotes.
+    - A later row with the same payment_id replaces the earlier row (status update); only the last row of each payment_id counts. Use these deduplicated payments for every metric except superseded_rows.
+    - Amounts are in the payment's own currency (JPY has no decimals). rates.txt lists USD per unit of the currency (USD itself is 1). Convert each payment separately to whole USD cents, rounding half up, before summing. Money values are written as plain decimals with two digits, like 1234.50 (no currency sign, no thousands separator).
+    - created_at carries a UTC offset; days are UTC days.
+    - "captured" means status == captured.
+
+    Metrics (keys exactly as written):
+    - payments: number of payments after deduplication
+    - superseded_rows: number of rows that were replaced by a later row
+    - captured_count
+    - captured_usd: total of captured payments in USD
+    - refunded_usd: total of payments with status refunded in USD
+    - failed_pct: percentage of payments with status failed, two decimals
+    - top_payer: the user with the largest captured USD total; top_payer_usd: that total
+    - best_day_utc: the UTC day (YYYY-MM-DD) with the largest captured USD total; best_day_usd: that total
+    - orders_captured_twice_or_more: number of orders (order_id) that have two or more captured payments
+    - first_five_such_orders: the first five of those order ids in ascending order, comma separated without spaces
+    - top_currency_by_usd: the currency with the largest captured USD total
+    - jpy_captured_count: number of captured payments in JPY
+  checks:
+  - command:
+      run: python check_payments_report.py
+      files:
+        check_payments_report.py: ledger/check_payments_report.py
+  - file_unchanged:
+    - data/**
+  reference:
+    steps:
+    - write:
+        path: payments_report.txt
+        content: |
+          payments: 2727
+          superseded_rows: 60
+          captured_count: 2113
+          captured_usd: 966635.41
+          refunded_usd: 72772.17
+          failed_pct: 9.72
+          top_payer: u020
+          top_payer_usd: 27093.09
+          best_day_utc: 2026-03-07
+          best_day_usd: 145268.94
+          orders_captured_twice_or_more: 25
+          first_five_such_orders: o00120,o00274,o00421,o00495,o00543
+          top_currency_by_usd: USD
+          jpy_captured_count: 152
+  tags:
+  - long
+  max_steps: 80
+  timeout_s: 1500

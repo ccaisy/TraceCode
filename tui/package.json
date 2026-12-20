@@ -1,0 +1,27 @@
+{
+  "name": "tracecode-tui",
+  "version": "0.1.0",
+  "description": "TraceCode terminal UI (pi-tui): runs the agent locally over stdio, or connects to tracecode.server",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "TraceCode-tui": "dist/main.js"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build --silent && node dist/main.js",
+    "demo": "npm run build --silent && node dist/main.js --demo",
+    "test": "npm run build --silent && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-tui": "^1.8.0",
+    "eventsource-parser": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.3"
+  }
+}

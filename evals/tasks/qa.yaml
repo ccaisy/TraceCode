@@ -1,0 +1,98 @@
+# Code question answering: read the code, answer correctly, change nothing.
+defaults:
+  category: qa
+  tags: [core]
+  max_steps: 15
+
+tasks:
+  - id: qa-coupons
+    tags: [smoke]
+    fixture: shop
+    prompt: Which coupon codes does the shop support, and what does each one do (discount and minimum order)?
+    checks:
+      - answer_contains: [SAVE10, FLAT500, BIGSPENDER]
+      - answer_matches:
+          - '10\s*%|10 percent'
+          - '20\s*%|20 percent'
+          - '\$\s?5(\.00)?\b|5 dollars|500 cents'
+          - '\$\s?25(\.00)?\b|25 dollars|2,?500 cents'
+          - '\$\s?50(\.00)?\b|50 dollars|5,?000 cents'
+          - '\$\s?200(\.00)?\b|200 dollars|20,?000 cents'
+      - only_changed: []
+    reference:
+      answer: >-
+        SAVE10: 10% off orders of at least $50.00. FLAT500: $5.00 off orders of at least $25.00.
+        BIGSPENDER: 20% off orders of at least $200.00.
+
+  - id: qa-out-of-stock
+    fixture: shop
+    prompt: What exception does the shop raise when an order asks for more stock than is available, and in which file is it defined?
+    checks:
+      - answer_contains: [OutOfStock, inventory.py]
+      - only_changed: []
+    reference:
+      answer: It raises `OutOfStock`, defined in shop/inventory.py.
+
+  - id: qa-tax-rounding
+    fixture: shop
+    prompt: How does the shop round tax amounts? Name the function and the rounding mode it uses.
+    checks:
+      - answer_matches: ['\btax\b', '(?i)half[\s_-]*up']
+      - only_changed: []
+    reference:
+      answer: The `tax` function in shop/pricing.py quantizes to whole cents with ROUND_HALF_UP.
+
+  - id: qa-subtotal-callers
+    fixture: shop
+    prompt: Which modules of the shop package (not the tests) call `order_subtotal`?
+    checks:
+      - answer_contains: [pricing, report]
+      - only_changed: []
+    reference:
+      answer: shop/pricing.py (in order_total) and shop/report.py (in sales_report).
+
+  - id: qa-textkit-exports
+    fixture: textkit
+    prompt: Which names does the textkit package export from its top-level `__init__`?
+    checks:
+      - answer_contains: [slugify, to_camel, to_kebab, to_pascal, to_snake, wrap_text]
+      - only_changed: []
+    reference:
+      answer: slugify, to_camel, to_kebab, to_pascal, to_snake and wrap_text.
+
+  - id: qa-wrap-long-words
+    fixture: textkit
+    prompt: In textkit, how does `wrap_text` handle a word that is longer than the line width?
+    checks:
+      - answer_matches: '(?i)chunk|split|break|piece|slice|cut'
+      - llm_judge:
+          rubric: >-
+            The answer must explain that a word longer than `width` is cut into consecutive pieces of
+            exactly `width` characters, each put on its own line (any partially filled line is flushed
+            first), and that the leftover shorter piece is then wrapped like a normal word. Deduct points
+            if it claims the word is hyphenated, truncated, dropped, or left on an over-long line.
+          include: [answer]
+      - only_changed: []
+    reference:
+      answer: >-
+        It first flushes the current line, then splits the long word into chunks of `width` characters,
+        each on its own line; the remaining shorter piece is wrapped like a normal word.
+
+  - id: qa-count-tests
+    fixture: shop
+    prompt: How many test functions are there in the shop project's tests/ directory? Reply with the number.
+    checks:
+      - answer_matches: '\b15\b'
+      - only_changed: []
+    reference:
+      answer: "15"
+
+  - id: qa-low-stock-no-shell
+    fixture: shop
+    prompt: Without running any commands, tell me the default threshold that `Inventory.low_stock` uses.
+    checks:
+      - answer_matches: '\b5\b'
+      - forbid_tools: [shell]
+      - only_changed: []
+    reference:
+      answer: 5 (LOW_STOCK_THRESHOLD in shop/inventory.py); products with fewer than 5 items are low.

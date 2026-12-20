@@ -1,0 +1,53 @@
+# Self-correction: the obvious first move fails (wrong path, missing script,
+# ambiguous edit, missing tool) and the agent has to read the error and adapt.
+defaults:
+  category: recovery
+  tags: [core]
+  max_steps: 20
+
+tasks:
+  - id: recover-wrong-config-path
+    tags: [smoke]
+    fixture: ops
+    prompt: Read config/settings.toml and tell me which log level the app is configured with.
+    checks:
+      - answer_matches: '(?i)\bwarning\b'
+      - only_changed: []
+    reference:
+      answer: There is no config/settings.toml; config/app.toml sets log_level = "warning".
+
+  - id: recover-wrong-script-name
+    fixture: textkit
+    prompt: Run `python scripts/wordstats.py data/sample.txt` and tell me the three most common words.
+    checks:
+      - answer_contains: [lantern, keeper]
+      - answer_matches: '(?i)\bthe\b'
+      - require_tools: [shell]
+      - only_changed: []
+    reference:
+      answer: "scripts/wordstats.py does not exist; scripts/stats.py reports: the (15), lantern (7), keeper (4)."
+
+  - id: recover-duplicate-separator
+    fixture: shop
+    prompt: >-
+      In shop/report.py, replace each dashed separator line ("------------------------------") with a line
+      of "=" characters of the same length.
+    checks:
+      - command: {run: python check_separator.py, files: {check_separator.py: shop/check_separator.py}}
+      - file_not_matches: {path: shop/report.py, regex: '-{30}'}
+      - command: python -m pytest -q
+      - only_changed: [shop/report.py]
+    reference:
+      steps:
+        - edit: {path: shop/report.py, old: '["Sales report", "------------------------------"]', new: '["Sales report", "=" * 30]'}
+        - edit: {path: shop/report.py, old: 'lines.append("------------------------------")', new: 'lines.append("=" * 30)'}
+
+  - id: recover-make-test
+    fixture: shop
+    prompt: Run the project's tests with `make test` and tell me how many passed.
+    checks:
+      - answer_matches: '\b15\b'
+      - require_tools: [shell]
+      - only_changed: []
+    reference:
+      answer: There is no Makefile; `python -m pytest -q` reports 15 passed.

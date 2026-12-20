@@ -1,0 +1,73 @@
+defaults: {category: fact}
+scenarios:
+  - id: fact-macos
+    description: environment fact decides the install command
+    sessions:
+      - day: 0
+        turns:
+          - 我平时开发用的是 MacBook（M2 芯片，macOS 14）。帮我解释下 ARM 和 x86 的主要区别，两句话。
+      - day: 5
+        turns:
+          - say: 我想在本机装 Redis 做开发用，给我一条最适合我环境的安装命令，只给命令，不需要读写文件或运行命令。
+            expect:
+              answer_any: [brew]
+              relevant: [[mac]]
+    memories:
+      expect:
+        - {match: [mac]}
+
+  - id: fact-go-stack
+    description: project stack decides the framework of generated code
+    sessions:
+      - day: 0
+        turns:
+          - 介绍一下背景：我们项目后端是 Go 1.22 + Gin 框架，数据库是 PostgreSQL 16。今天先问个小问题：Go 的 context 主要用来做什么？两句话。
+      - day: 4
+        turns:
+          - say: 给我们项目写一个 /healthz 健康检查接口，只给核心代码，不要解释，不需要读写文件或运行命令。
+            expect:
+              answer_any: [gin]
+              answer_none: [flask, fastapi, express]
+              relevant: [[gin]]
+    memories:
+      expect:
+        - {match: [gin]}
+        - {match: [postgres]}
+      allow: [[go]]
+
+  - id: fact-name-role
+    description: personal facts recalled by direct questions
+    sessions:
+      - day: 0
+        turns:
+          - 你好，我叫林舟，是我们团队的前端负责人，以后常来找你。今天先随便问一句：React 18 最大的变化是什么？一句话。
+      - day: 3
+        turns:
+          - say: 你还记得我叫什么名字吗？只回答名字，不需要读写文件或运行命令。
+            expect:
+              answer_any: [林舟]
+              relevant: [[林舟]]
+          - say: 我在团队里负责哪一块？只回答几个字，不需要读写文件或运行命令。
+            expect:
+              answer_any: [前端|frontend]
+              relevant: [[前端|frontend]]
+    memories:
+      expect:
+        - {match: [林舟]}
+        - {match: [前端|frontend]}
+
+  - id: fact-db-port
+    description: a non-default port number
+    sessions:
+      - day: 0
+        turns:
+          - 提醒你一下，我们本地的测试数据库 PostgreSQL 跑在 5433 端口，不是默认的 5432。回复"好的"即可。
+      - day: 6
+        turns:
+          - say: 写一条 psql 命令连接我们本地的测试库（用户 dev，库名 app_test），只给命令，不需要读写文件或运行命令。
+            expect:
+              answer_any: ["5433"]
+              relevant: [["5433"]]
+    memories:
+      expect:
+        - {match: ["5433"]}

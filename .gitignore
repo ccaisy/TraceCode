@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.pytest_tmp/
+.ruff_cache/
+dist/
+.env
+# Eval fixtures ship a fake .env on purpose (safety tasks); results are local.
+!evals/fixtures/**/.env
+evals/results/
+.data/
